@@ -631,3 +631,67 @@ button.badge:active { transform: scale(.94); }
 .invite-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .invite-list .invite-card { margin: 0; }
 .invite-actions { display: flex; gap: 8px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+
+/* ==========================================================================
+   Phones (incl. narrow 320–360px): everything fits the screen width,
+   nothing needs sideways scrolling, at every text size.
+   ========================================================================== */
+.project-grid { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+
+/* expense card footer: "added by" text wraps, edit/delete stay on screen */
+.expense-foot { flex-wrap: wrap; row-gap: 4px; }
+.expense-foot > small { flex: 1 1 auto; min-width: 0; }
+.expense-foot .bi-inline { white-space: normal; }
+.expense-actions { margin-left: auto; }
+/* party name + its translation move to the next line as a whole instead of squeezing */
+.meta-item { flex-wrap: wrap; min-width: 0; }
+
+/* add/edit form: category + date stack when there isn't room side by side */
+.form-card .row { flex-wrap: wrap; }
+.form-card .row > .field { flex: 1 1 9rem; }
+
+@media (max-width: 860px) {
+  .form-panel { max-height: 92dvh; overscroll-behavior: contain; }
+}
+
+@media (max-width: 600px) {
+  /* inputs at 16px+ so phones don't zoom in when a field is tapped */
+  .input, .input-sm { font-size: max(16px, 1rem); }
+  .input.input-amount { font-size: 1.375rem; }
+
+  /* project header: icon + title on one row, share button on its own row */
+  .project-head { flex-wrap: wrap; gap: 12px; }
+  .project-head > div { flex: 1 1 0; }
+  .project-title { overflow-wrap: anywhere; }
+  .people-btn { margin-left: 0; flex: 1 1 100%; }
+
+  /* stats: total full width, paid + pending side by side, today as a slim full-width row */
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-value { font-size: min(1.25rem, 5.4vw); }
+  .stat.feature .stat-value { font-size: min(1.75rem, 8vw); }
+  .stats > .stat:nth-child(4) {
+    grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px;
+  }
+  .stats > .stat:nth-child(4) .stat-value { grid-row: span 2; text-align: right; }
+
+  /* people panel: role picker + remove drop under the name instead of running off screen */
+  .member-row { flex-wrap: wrap; row-gap: 8px; }
+  .member-info { flex: 1 1 calc(100% - 44px); }
+  .member-row > :nth-child(3) { margin-left: 44px; }
+  .member-row select.input-sm { flex: 1 1 0; min-width: 0; }
+  .invite-row > * { flex: 1 1 100%; }
+  .invite-row select.input { width: 100%; }
+
+  /* invite cards on the home page */
+  .invite-card > div { min-width: 0 !important; flex-basis: calc(100% - 30px) !important; }
+  .invite-card .btn { flex: 1 1 auto; }
+}
+
+@media (max-width: 380px) {
+  .container { padding: 0 12px; }
+  .card-pad, .form-card { padding: 16px; }
+  .brand { font-size: 1.125rem; }
+  .segmented button { padding: 4px 8px; }
+  .party-card-amounts { padding: 8px 10px; gap: 6px; }
+  .party-card-amounts .amount { font-size: min(.9375rem, 4.2vw); white-space: normal; }
+}
