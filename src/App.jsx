@@ -43,7 +43,7 @@ export default function App() {
     <>
       <header className="appbar">
         <div className="container appbar-inner">
-          <a href="#" className="brand"><BrandMark size={30} /> KhataSquad</a>
+          <a href="#" className="brand"><BrandMark size={30} /> Ledgr</a>
           <div className="user-menu">
             <FontSizePicker size={fontSize} onChange={setFontSize} sync={fontSync} />
             {user && (<>

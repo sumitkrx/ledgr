@@ -4,6 +4,7 @@ import { addDoc, collection, onSnapshot, query, where } from 'firebase/firestore
 import { db } from './firebase';
 import { PROJECT_TYPES, TYPE_TONE, TYPE_ICON } from './utils';
 import Icon from './Icon';
+import { acceptInvite, declineInvite, normEmail, ROLE_LABEL, ROLE_HI } from './invites';
 
 export default function Projects({ user }) {
   const [projects, setProjects] = useState(null); // null = loading
@@ -22,6 +23,26 @@ export default function Projects({ user }) {
     );
   }, [user.uid]);
 
+  // projects someone invited my email address to
+  const [invites, setInvites] = useState([]);
+  const [inviteBusy, setInviteBusy] = useState(null);
+  const myEmail = normEmail(user.email || '');
+  useEffect(() => {
+    if (!myEmail) return;
+    const q = query(collection(db, 'projects'), where('invitedEmails', 'array-contains', myEmail));
+    return onSnapshot(q, (snap) => setInvites(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), setError);
+  }, [myEmail]);
+
+  async function answer(p, accept) {
+    setInviteBusy(p.id);
+    setError(null);
+    try {
+      if (accept) { await acceptInvite(p, user); location.hash = '#/p/' + p.id; }
+      else await declineInvite(p, user);
+    } catch (err) { setError(err); }
+    finally { setInviteBusy(null); }
+  }
+
   async function create(e) {
     e.preventDefault();
     if (!name.trim()) return;
@@ -34,8 +55,10 @@ export default function Projects({ user }) {
         ownerId: user.uid,
         created: Date.now(),
         members: [user.uid],
-        roles: {},                                   // other people's roles (Step 6b)
-        people: { [user.uid]: { name: user.displayName, email: user.email } },
+        roles: {},                                   // other people's roles: uid -> 'editor' | 'viewer'
+        invites: {},                                 // pending invites: email -> 'editor' | 'viewer'
+        invitedEmails: [],                           // same emails as a list, so invitees can query for them
+        people: { [user.uid]: { name: user.displayName, email: normEmail(user.email || '') } },
       });
       setName('');
       location.hash = '#/p/' + ref.id;               // open the new project
@@ -61,6 +84,32 @@ export default function Projects({ user }) {
 
         {error && (
           <div className="alert error" role="alert"><Icon name="alert" size={16} /><div><b>{error.code}</b> {error.message}</div></div>
+        )}
+
+        {invites.length > 0 && (
+          <div className="invite-list">
+            {invites.map((p) => {
+              const r = p.invites?.[myEmail] === 'viewer' ? 'viewer' : 'editor';
+              const from = p.people?.[p.ownerId]?.name || 'Someone';
+              return (
+                <div key={p.id} className="alert notice invite-card">
+                  <Icon name="mail" size={18} />
+                  <div style={{ flex: 1, minWidth: 180 }}>
+                    <b>{p.name}</b>
+                    <div className="small muted">
+                      <Bi en={`${from} invited you · ${ROLE_LABEL[r]}`} hi={`${from} ने आपको जोड़ा · ${ROLE_HI[r]}`} />
+                    </div>
+                  </div>
+                  <button className="btn btn-primary btn-sm" disabled={inviteBusy === p.id} onClick={() => answer(p, true)}>
+                    <Icon name="check" size={15} /> <Bi en="Join" hi="जुड़ें" inline />
+                  </button>
+                  <button className="btn btn-ghost btn-sm" disabled={inviteBusy === p.id} onClick={() => answer(p, false)}>
+                    <Bi en="Decline" hi="मना करें" inline />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         )}
 
         {projects === null && (

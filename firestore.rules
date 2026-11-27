@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function project(pid) { return get(/databases/$(database)/documents/projects/$(pid)).data; }
+    // 'owner', 'editor', 'viewer', or '' if not a member
+    function roleIn(pid) {
+      let p = project(pid);
+      return p.ownerId == request.auth.uid ? 'owner' : p.roles.get(request.auth.uid, '');
+    }
+
+    // invites are keyed by the signed-in Google email, lowercased
+    function myEmail() { return request.auth.token.email.lower(); }
+    function emailOk() { return signedIn() && request.auth.token.email_verified == true; }
+
+    // each user's own preferences (text size, see useFontSize.js)
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /projects/{pid} {
+      function isMember() { return signedIn() && request.auth.uid in resource.data.members; }
+      function isOwner() { return signedIn() && resource.data.ownerId == request.auth.uid; }
+      function isInvited() { return emailOk() && myEmail() in resource.data.get('invitedEmails', []); }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function onlyMyKey(field, key) {
+        return request.resource.data.get(field, {}).diff(resource.data.get(field, {})).affectedKeys().hasOnly([key]);
+      }
+      // the invite to my email is gone from both the map and the list, nothing else in them changed
+      function myInviteRemoved() {
+        return onlyMyKey('invites', myEmail())
+          && !(myEmail() in request.resource.data.get('invites', {}))
+          && request.resource.data.get('invitedEmails', []) == resource.data.invitedEmails.removeAll([myEmail()]);
+      }
+
+      // members see the project; people invited by email see it so they can join or decline
+      allow read: if isMember() || isInvited();
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.roles == {};
+
+      // owner: anything except changing the owner or removing themself
+      allow update: if isOwner()
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.auth.uid in request.resource.data.members;
+
+      // invitee joins: adds only themself, with exactly the role they were invited with
+      allow update: if isInvited() && !isMember()
+        && changed().hasOnly(['members', 'roles', 'people', 'invites', 'invitedEmails'])
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && request.resource.data.roles[request.auth.uid] == resource.data.invites[myEmail()]
+        && request.resource.data.roles[request.auth.uid] in ['editor', 'viewer']
+        && onlyMyKey('roles', request.auth.uid)
+        && onlyMyKey('people', request.auth.uid)
+        && myInviteRemoved();
+
+      // invitee declines: removes only their own invite
+      allow update: if isInvited()
+        && changed().hasOnly(['invites', 'invitedEmails'])
+        && myInviteRemoved();
+
+      // a member who isn't the owner leaves: removes only themself
+      allow update: if isMember() && !isOwner()
+        && changed().hasOnly(['members', 'roles', 'people'])
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && !(request.auth.uid in request.resource.data.get('roles', {}))
+        && onlyMyKey('roles', request.auth.uid)
+        && onlyMyKey('people', request.auth.uid);
+
+      allow delete: if isOwner();
+
+      match /expenses/{eid} {
+        allow read: if signedIn() && roleIn(pid) != '';
+        allow create, update, delete: if signedIn() && roleIn(pid) in ['owner', 'editor'];
+      }
+    }
+
+    // OLD list from Steps 2–5. Only needed until you've moved your entries (6a.9). Delete this block after that.
+    match /expenses/{id} {
+      allow read, write: if signedIn();
+    }
+  }
+}

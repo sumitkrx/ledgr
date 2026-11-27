@@ -6,13 +6,13 @@ import { PROJECT_TYPES, TYPE_TONE, TYPE_ICON } from './utils';
 import Expenses from './Expenses';
 import MoveOldEntries from './MoveOldEntries';
 import Icon from './Icon';
-
-const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'View only' };
-const ROLE_HI = { owner: 'मालिक', editor: 'बदल सकते हैं', viewer: 'सिर्फ़ देखें' };
+import Members from './Members';
+import { acceptInvite, declineInvite, normEmail, ROLE_LABEL, ROLE_HI } from './invites';
 
 export default function ProjectPage({ user, projectId }) {
   const [project, setProject] = useState(undefined); // undefined = loading, null = doesn't exist
   const [error, setError] = useState(null);
+  const [showPeople, setShowPeople] = useState(false);
 
   useEffect(() => {
     setProject(undefined);
@@ -43,8 +43,29 @@ export default function ProjectPage({ user, projectId }) {
   );
   if (project === null) return problem(<Bi en="Project not found" hi="प्रोजेक्ट नहीं मिला" />, "This project doesn't exist any more.");
 
+  // opened the link before accepting the invite
+  if (!project.members?.includes(user.uid)) {
+    const r = project.invites?.[normEmail(user.email || '')] === 'viewer' ? 'viewer' : 'editor';
+    const from = project.people?.[project.ownerId]?.name || 'Someone';
+    const answer = (fn) => fn(project, user).then(() => { if (fn === declineInvite) location.hash = ''; }, setError);
+    return (
+      <>{back}
+        <div className="card empty">
+          <div className="empty-icon"><Icon name="mail" size={26} /></div>
+          <h3>{project.name}</h3>
+          <p><Bi en={`${from} invited you · ${ROLE_LABEL[r]}`} hi={`${from} ने आपको जोड़ा · ${ROLE_HI[r]}`} /></p>
+          <div className="invite-actions">
+            <button className="btn btn-primary" onClick={() => answer(acceptInvite)}><Icon name="check" size={16} /> <Bi en="Join project" hi="प्रोजेक्ट से जुड़ें" inline /></button>
+            <button className="btn btn-ghost" onClick={() => answer(declineInvite)}><Bi en="Decline" hi="मना करें" inline /></button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   const role = project.ownerId === user.uid ? 'owner' : project.roles?.[user.uid] || '';
   const people = project.members?.length || 1;
+  const pendingInvites = Object.keys(project.invites || {}).length;
 
   return (
     <>
@@ -62,7 +83,13 @@ export default function ProjectPage({ user, projectId }) {
             {ROLE_LABEL[role] && <span className={'badge ' + (role === 'owner' ? 'accent' : 'neutral')}><Bi en={ROLE_LABEL[role]} hi={ROLE_HI[role]} inline /></span>}
           </div>
         </div>
+        <button className={'btn people-btn' + (showPeople ? ' on' : '')} onClick={() => setShowPeople((v) => !v)} aria-expanded={showPeople}>
+          <Icon name={role === 'owner' ? 'userPlus' : 'users'} size={16} />
+          <Bi en={role === 'owner' ? 'Share' : 'People'} hi={role === 'owner' ? 'साझा करें' : 'लोग'} inline />
+          {role === 'owner' && pendingInvites > 0 && <span className="count">{pendingInvites}</span>}
+        </button>
       </div>
+      {showPeople && <Members user={user} project={project} role={role} />}
       {role === 'owner' && <MoveOldEntries projectId={project.id} />}
       <Expenses user={user} project={project} role={role} />
     </>

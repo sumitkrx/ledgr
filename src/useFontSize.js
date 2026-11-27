@@ -10,7 +10,7 @@ export const FONT_SIZES = [
   { id: 'xl', px: 20, hi: 'बहुत बड़ा', en: 'Extra large' },
 ];
 const DEFAULT = 'md';
-const LAST_KEY = 'khatasquad:fontSize:last';          // used before anyone signs in
+const LAST_KEY = 'khatasquad:fontSize:last';          // used before anyone signs in (keys keep the app's old name so saved sizes survive the rename)
 const userKey = (uid) => `khatasquad:fontSize:${uid}`; // each user's choice cached on this device
 const prefsDoc = (uid) => doc(db, 'users', uid);       // each user's choice in Firestore (follows them to any device)
 

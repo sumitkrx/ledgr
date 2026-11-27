@@ -1,5 +1,5 @@
 /* ==========================================================================
-   KhataSquad design system
+   Ledgr design system
    Palette: deep indigo (actions) + marigold (brand) on warm paper neutrals.
    Status: green = paid, burnt orange = pending. Soft mid-tone light theme (no dark mode).
    ========================================================================== */
@@ -608,3 +608,26 @@ button.badge:active { transform: scale(.94); }
 .popover-foot.info { color: var(--text-2); }
 .popover-foot.err { color: var(--pending); }
 .popover-foot .icon { flex: none; }
+
+/* ---------- people & invites ---------- */
+.people-btn { margin-left: auto; }
+.people-btn.on { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+.members { margin-bottom: 20px; }
+.members-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.members-head h2 { font-size: 1.125rem; }
+.member-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.member-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.member-row:first-child { border-top: 0; padding-top: 0; }
+.member-row.invited .avatar { background: var(--accent-soft); color: var(--accent-ink); }
+.member-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.member-info b, .member-info .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.input-sm { min-height: 34px; width: auto; padding-top: 0; padding-bottom: 0; font-size: .8438rem; }
+.invite-form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding-top: 14px; border-top: 1px solid var(--border); }
+.invite-form .field { width: 100%; }
+.invite-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.invite-row .input[type=email] { flex: 1 1 220px; }
+.invite-row select.input { flex: 0 1 auto; width: auto; }
+.leave-btn { align-self: flex-start; }
+.invite-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.invite-list .invite-card { margin: 0; }
+.invite-actions { display: flex; gap: 8px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
