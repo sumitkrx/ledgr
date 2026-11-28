@@ -1,7 +1,7 @@
 import {
-  ArrowLeft, ArrowUpRight, Calendar, ChartPie, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Clock, FileText, Folder,
+  ArrowLeft, ArrowUpRight, Calendar, ChartPie, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Clock, Download, FileSpreadsheet, FileText, Folder,
   FolderPlus, HandCoins, Heart, House, Info, Languages, Link, List, LoaderCircle, LogOut, Mail, Paintbrush, Pencil,
-  Phone, Plane, Plus, Search, ShieldCheck, Sparkles, Store, Trash2, TriangleAlert, Type, Undo2, User, UserPlus, Users,
+  Phone, Plane, Plus, Printer, Search, ShieldCheck, Sparkles, Store, Trash2, TriangleAlert, Type, Undo2, User, Upload, UserPlus, Users,
   Wallet, X,
 } from 'lucide-react';
 
@@ -13,6 +13,7 @@ const ICONS = {
   link: Link, home: House, brush: Paintbrush, heart: Heart, sparkle: Sparkles, store: Store, plane: Plane, folder: Folder,
   folderPlus: FolderPlus, arrow: ArrowUpRight, pie: ChartPie, success: CircleCheck, error: CircleAlert, info: Info,
   undo: Undo2, loader: LoaderCircle, coins: HandCoins, shield: ShieldCheck,
+  download: Download, upload: Upload, printer: Printer, sheet: FileSpreadsheet,
 };
 
 export default function Icon({ name, size = 18, className = '', strokeWidth = 1.75, ...rest }) {

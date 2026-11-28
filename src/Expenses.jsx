@@ -5,6 +5,9 @@ import useCountUp from "./useCountUp";
 import ExpenseForm from "./ExpenseForm";
 import Timeline from "./Timeline";
 import Parties from "./Parties";
+import CsvImport from "./CsvImport";
+import { downloadFile, fileName, toCSV } from "./csv";
+import { printTimeline } from "./report";
 import Icon from "./Icon";
 import { toast } from "./notify";
 import { onSnapshot, orderBy, query } from "firebase/firestore";
@@ -166,6 +169,19 @@ export default function Expenses({ user, project, role }) {
   }
 
   const filtered = search.trim() !== "" || filter !== "all";
+
+  // CSV = every entry (a full backup that can be uploaded again); PDF = what the timeline shows now
+  function exportCSV() {
+    downloadFile(fileName(project.name, "csv"), toCSV([{ project, expenses: list }]));
+    toast.success("CSV डाउनलोड हुई", `${list.length} entries exported`);
+  }
+  function exportPDF() {
+    const parts = [];
+    if (filter !== "all") parts.push(filter === "paid" ? "Paid only" : "Pending only");
+    if (search.trim()) parts.push(`Search: “${search.trim()}”`);
+    const ok = printTimeline({ project, list: shown, filterLabel: parts.join(" · ") || "All entries", user });
+    if (!ok) toast.error("पॉप-अप रुक गया", "Allow pop-ups for this site to save the PDF");
+  }
   const formProps = {
     user,
     projectId: project.id,
@@ -263,6 +279,18 @@ export default function Expenses({ user, project, role }) {
               </div>
             )}
           </div>
+
+          {loaded && (
+            <div className="-mt-1 mb-5 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="ghost" onClick={exportPDF} disabled={!shown.length} title="रोज़नामचा PDF में सहेजें · Save the timeline as PDF">
+                <Icon name="printer" size={16} /> <Bi en={filtered ? "PDF (filtered)" : "PDF"} hi="PDF" inline />
+              </Button>
+              <Button size="sm" variant="ghost" onClick={exportCSV} disabled={!list.length} title="सभी एंट्री CSV में · All entries as CSV">
+                <Icon name="download" size={16} /> <Bi en="Download CSV" hi="CSV डाउनलोड" inline />
+              </Button>
+              {canEdit && <CsvImport user={user} project={project} existing={list} size="sm" variant="ghost" />}
+            </div>
+          )}
 
           <m.div key={tab + filter} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }}>
             {!loaded ? (

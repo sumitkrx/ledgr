@@ -8,6 +8,8 @@ import { toast } from './notify';
 import { acceptInvite, declineInvite, normEmail, ROLE_LABEL, ROLE_HI } from './invites';
 import { Badge, Button, Dialog, EmptyState, Field, Skeleton, Spinner, StatLabel, Tile } from './ui';
 import { cx, inputClass } from './tokens';
+import CsvImport from './CsvImport';
+import { downloadFile, downloadTemplate, fileName, loadExpenses, toCSV } from './csv';
 
 const ROLE_TEXT = {
   Owner: { hi: 'मालिक', tone: 'neutral' },
@@ -62,6 +64,18 @@ export default function Projects({ user }) {
     finally { setInviteBusy(null); }
   }
 
+  const [exporting, setExporting] = useState(false);
+  async function exportAll() {
+    setExporting(true);
+    try {
+      const groups = await loadExpenses(projects);
+      downloadFile(fileName('all-projects', 'csv'), toCSV(groups));
+      const n = groups.reduce((s, g) => s + g.expenses.length, 0);
+      toast.success('CSV डाउनलोड हुई', `${projects.length} projects · ${n} entries`);
+    } catch (err) { toast.fail('CSV नहीं बन सकी', err); }
+    finally { setExporting(false); }
+  }
+
   const firstName = user.displayName?.split(' ')[0];
   const owned = projects?.filter((p) => p.ownerId === user.uid).length || 0;
   const shared = (projects?.length || 0) - owned;
@@ -83,8 +97,20 @@ export default function Projects({ user }) {
             <Button variant="primary" size="lg" onClick={() => setCreating(true)}>
               <Icon name="plus" size={18} /> <Bi en="New project" hi="नया प्रोजेक्ट" inline />
             </Button>
-            <span className="text-sm text-zinc-500"><Bi hi="घर, शादी, दुकान या यात्रा" en="house, wedding, shop or trip" inline /></span>
+            <CsvImport user={user} size="lg" />
+            {projects?.length > 0 && (
+              <Button variant="ghost" size="lg" onClick={exportAll} disabled={exporting} title="सभी प्रोजेक्ट CSV में · All projects as one CSV">
+                {exporting ? <Spinner /> : <Icon name="download" size={18} />} <Bi en="Export all" hi="सब डाउनलोड" inline />
+              </Button>
+            )}
           </div>
+          <p className="-mt-4 text-sm text-zinc-500">
+            <Bi hi="घर, शादी, दुकान या यात्रा" en="house, wedding, shop or trip" inline />
+            <span className="mx-1.5 text-zinc-300">·</span>
+            <button type="button" className="font-medium text-indigo-600 hover:underline" onClick={downloadTemplate}>
+              <Bi en="Sample CSV" hi="नमूना CSV" inline />
+            </button>
+          </p>
         </Tile>
 
         {/* count */}
