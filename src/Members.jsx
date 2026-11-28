@@ -4,15 +4,17 @@ import { arrayRemove, arrayUnion, deleteField, doc, FieldPath, updateDoc } from 
 import { EMAIL_RE, inviteKey, normEmail, ROLE_HI, ROLE_LABEL } from './invites';
 import { db } from './firebase';
 import Icon from './Icon';
-import { initials } from './utils';
+import { toast } from './notify';
+import { Avatar, Badge, Button, IconButton, Spinner } from './ui';
+import { cx, inputClass, selectClass } from './tokens';
 
-// "People" panel on a project: everyone sees who's in; the owner can invite, change roles and remove.
+// "People" dialog on a project: everyone sees who's in; the owner can invite, change roles and remove.
 export default function Members({ user, project, role }) {
   const isOwner = role === 'owner';
   const [email, setEmail] = useState('');
   const [newRole, setNewRole] = useState('editor');
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState(null); // { tone: 'ok' | 'err', text }
+  const [status, setStatus] = useState(null); // inline form problems only: { text }
   const ref = doc(db, 'projects', project.id);
 
   const people = project.people || {};
@@ -24,120 +26,125 @@ export default function Members({ user, project, role }) {
   })).sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.name.localeCompare(b.name)));
   const invites = Object.entries(project.invites || {});
 
-  async function run(fn, okText) {
+  // ok = [hindi, english] for the success toast
+  async function run(fn, ok) {
     setBusy(true);
     setStatus(null);
-    try { await fn(); if (okText) setStatus({ tone: 'ok', text: okText }); }
-    catch (e) { setStatus({ tone: 'err', text: `${e.code || 'error'}: ${e.message}` }); }
+    try { await fn(); if (ok) toast.success(...ok); }
+    catch (e) { toast.fail('बदलाव नहीं हो सका', e); }
     finally { setBusy(false); }
   }
 
   function invite(e) {
     e.preventDefault();
     const addr = normEmail(email);
-    if (!EMAIL_RE.test(addr)) return setStatus({ tone: 'err', text: 'Enter a valid email address · सही ईमेल लिखें' });
-    if (members.some((m) => normEmail(m.email) === addr)) return setStatus({ tone: 'err', text: 'Already in this project · पहले से जुड़े हैं' });
+    if (!EMAIL_RE.test(addr)) return setStatus({ text: 'Enter a valid email address · सही ईमेल लिखें' });
+    if (members.some((m) => normEmail(m.email) === addr)) return setStatus({ text: 'Already in this project · पहले से जुड़े हैं' });
     run(async () => {
       await updateDoc(ref, inviteKey(addr), newRole, 'invitedEmails', arrayUnion(addr));
       setEmail('');
-    }, `Invited ${addr}. They'll see it when they sign in with this email.`);
+    }, [`${addr} को आमंत्रण भेजा`, "They'll see it when they sign in with this email"]);
   }
 
-  const cancelInvite = (addr) => run(() => updateDoc(ref, inviteKey(addr), deleteField(), 'invitedEmails', arrayRemove(addr)));
-  const changeRole = (uid, r) => run(() => updateDoc(ref, new FieldPath('roles', uid), r));
+  const cancelInvite = (addr) => run(() => updateDoc(ref, inviteKey(addr), deleteField(), 'invitedEmails', arrayRemove(addr)), ['आमंत्रण रद्द किया', `Invite to ${addr} cancelled`]);
+  const changeRole = (uid, r) => run(() => updateDoc(ref, new FieldPath('roles', uid), r), [`अब: ${ROLE_HI[r]}`, `Role changed to ${ROLE_LABEL[r]}`]);
   const remove = (m) => {
     if (!confirm(`Remove ${m.name} from this project?`)) return;
-    run(() => updateDoc(ref, 'members', arrayRemove(m.uid), new FieldPath('roles', m.uid), deleteField(), new FieldPath('people', m.uid), deleteField()));
+    run(() => updateDoc(ref, 'members', arrayRemove(m.uid), new FieldPath('roles', m.uid), deleteField(), new FieldPath('people', m.uid), deleteField()), [`${m.name} को हटाया`, 'Removed from this project']);
   };
   const leave = () => {
     if (!confirm('Leave this project? You will lose access until someone invites you again.')) return;
     run(async () => {
       await updateDoc(ref, 'members', arrayRemove(user.uid), new FieldPath('roles', user.uid), deleteField(), new FieldPath('people', user.uid), deleteField());
       location.hash = '';
-    });
+    }, ['प्रोजेक्ट छोड़ दिया', `You left “${project.name}”`]);
   };
 
   function copyLink() {
     const link = location.origin + location.pathname + '#/p/' + project.id;
     navigator.clipboard?.writeText(link).then(
-      () => setStatus({ tone: 'ok', text: 'Link copied · लिंक कॉपी हुआ' }),
-      () => setStatus({ tone: 'err', text: link }),
+      () => toast.success('लिंक कॉपी हुआ', 'Link copied'),
+      () => setStatus({ text: link }),
     );
   }
 
   return (
-    <section className="card card-pad members stack">
-      <div className="members-head">
-        <h2><Bi en="People" hi="लोग" /></h2>
-        {isOwner && invites.length > 0 && <span className="badge pending"><Bi en={`${invites.length} invited`} hi={`${invites.length} आमंत्रित`} inline /></span>}
-      </div>
-
-      <ul className="member-list">
-        {members.map((m) => (
-          <li key={m.uid} className="member-row">
-            <span className="avatar">{initials(m.name)}</span>
-            <div className="member-info">
-              <b>{m.name}{m.uid === user.uid && <span className="faint"> (you)</span>}</b>
-              {m.email && <span className="small muted">{m.email}</span>}
-            </div>
-            {isOwner && m.role !== 'owner' ? (
-              <>
-                <select className="input input-sm" value={m.role} disabled={busy} onChange={(e) => changeRole(m.uid, e.target.value)} aria-label={`Role for ${m.name}`}>
-                  <option value="editor">Can edit · बदल सकते हैं</option>
-                  <option value="viewer">View only · सिर्फ़ देखें</option>
-                </select>
-                <button className="btn btn-ghost btn-sm btn-danger" disabled={busy} onClick={() => remove(m)} title="Remove" aria-label={`Remove ${m.name}`}>
-                  <Icon name="x" size={16} />
-                </button>
-              </>
-            ) : (
-              <span className={'badge ' + (m.role === 'owner' ? 'accent' : 'neutral')}><Bi en={ROLE_LABEL[m.role]} hi={ROLE_HI[m.role]} inline /></span>
-            )}
-          </li>
-        ))}
-        {isOwner && invites.map(([addr, r]) => (
-          <li key={addr} className="member-row invited">
-            <span className="avatar"><Icon name="mail" size={15} /></span>
-            <div className="member-info">
-              <b>{addr}</b>
-              <span className="small muted"><Bi en={`Invited · ${ROLE_LABEL[r] || ROLE_LABEL.editor}`} hi="आमंत्रण भेजा" inline /></span>
-            </div>
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => cancelInvite(addr)}>
-              <Bi en="Cancel" hi="रद्द करें" inline />
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className="flex flex-col gap-6 px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pb-6">
+      <section>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-[0.8125rem] font-medium text-zinc-500"><Bi en={`${members.length} in this project`} hi="सदस्य" inline /></h3>
+          {isOwner && invites.length > 0 && <Badge tone="pending"><Bi en={`${invites.length} invited`} hi={`${invites.length} आमंत्रित`} inline /></Badge>}
+        </div>
+        <ul className="divide-y divide-black/[0.06] rounded-2xl ring-1 ring-inset ring-black/[0.06]">
+          {members.map((m) => (
+            <li key={m.uid} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+              <Avatar name={m.name} />
+              <div className="flex min-w-0 flex-1 basis-40 flex-col">
+                <b className="truncate text-sm font-semibold text-zinc-900">{m.name}{m.uid === user.uid && <span className="font-normal text-zinc-400"> (you)</span>}</b>
+                {m.email && <span className="truncate text-xs text-zinc-500">{m.email}</span>}
+              </div>
+              {isOwner && m.role !== 'owner' ? (
+                <div className="ml-11 flex flex-1 items-center gap-1 sm:ml-0 sm:flex-none">
+                  <select className={cx(selectClass, 'h-9 flex-1 text-sm sm:w-auto sm:flex-none')} value={m.role} disabled={busy} onChange={(e) => changeRole(m.uid, e.target.value)} aria-label={`Role for ${m.name}`}>
+                    <option value="editor">Can edit · बदल सकते हैं</option>
+                    <option value="viewer">View only · सिर्फ़ देखें</option>
+                  </select>
+                  <IconButton icon="x" label={`Remove ${m.name}`} variant="danger" disabled={busy} onClick={() => remove(m)} />
+                </div>
+              ) : (
+                <Badge tone={m.role === 'owner' ? 'indigo' : 'neutral'}><Bi en={ROLE_LABEL[m.role]} hi={ROLE_HI[m.role]} inline /></Badge>
+              )}
+            </li>
+          ))}
+          {isOwner && invites.map(([addr, r]) => (
+            <li key={addr} className="flex items-center gap-3 px-4 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-1 ring-amber-600/15"><Icon name="mail" size={15} /></span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <b className="truncate text-sm font-semibold text-zinc-900">{addr}</b>
+                <span className="text-xs text-zinc-500"><Bi en={`Invited · ${ROLE_LABEL[r] || ROLE_LABEL.editor}`} hi="आमंत्रण भेजा" inline /></span>
+              </div>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => cancelInvite(addr)}><Bi en="Cancel" hi="रद्द करें" inline /></Button>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {isOwner && (
-        <form className="invite-form" onSubmit={invite}>
-          <label className="field">
-            <span className="field-label"><Bi en="Invite by email" hi="ईमेल से जोड़ें" /></span>
-            <div className="invite-row">
-              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@gmail.com" autoComplete="off" required />
-              <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)} aria-label="Role">
+        <form className="flex flex-col gap-3" onSubmit={invite}>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[0.8125rem] font-medium text-zinc-700"><Bi en="Invite by email" hi="ईमेल से जोड़ें" inline /></span>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input className={cx(inputClass, 'h-11 sm:flex-1')} type="email" value={email} onChange={(e) => { setEmail(e.target.value); setStatus(null); }} placeholder="name@gmail.com" autoComplete="off" required />
+              <select className={cx(selectClass, 'h-11 sm:w-auto')} value={newRole} onChange={(e) => setNewRole(e.target.value)} aria-label="Role">
                 <option value="editor">Can edit · बदल सकते हैं</option>
                 <option value="viewer">View only · सिर्फ़ देखें</option>
               </select>
-              <button className="btn btn-primary" disabled={busy}>
-                {busy ? <span className="spinner sm on-dark" /> : <Icon name="userPlus" size={16} />} <Bi en="Invite" hi="जोड़ें" inline />
-              </button>
             </div>
           </label>
-          <BiText className="small muted" style={{ margin: 0 }}
+          {status && <p className="m-0 flex items-start gap-1.5 text-sm text-rose-600 [overflow-wrap:anywhere]" role="alert"><Icon name="error" size={15} className="mt-0.5" />{status.text}</p>}
+          <BiText
+            className="text-xs text-zinc-500"
             hi="वे इसी ईमेल के Google खाते से लॉग इन करके आमंत्रण स्वीकार करेंगे"
-            en="They accept it by signing in with the Google account for this email. Share the app link with them." />
-          <button type="button" className="btn btn-sm" onClick={copyLink}><Icon name="link" size={15} /> <Bi en="Copy project link" hi="लिंक कॉपी करें" inline /></button>
+            en="They accept it by signing in with the Google account for this email. Share the app link with them."
+          />
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <Button variant="ghost" size="sm" onClick={copyLink}><Icon name="link" size={15} /> <Bi en="Copy project link" hi="लिंक कॉपी करें" inline /></Button>
+            <Button type="submit" variant="primary" disabled={busy}>
+              {busy ? <Spinner /> : <Icon name="userPlus" size={16} />} <Bi en="Send invite" hi="आमंत्रण भेजें" inline />
+            </Button>
+          </div>
         </form>
       )}
 
       {!isOwner && (
-        <button className="btn btn-sm btn-ghost btn-danger leave-btn" disabled={busy} onClick={leave}>
-          <Icon name="logout" size={15} /> <Bi en="Leave project" hi="प्रोजेक्ट छोड़ें" inline />
-        </button>
+        <>
+          {status && <p className="m-0 text-sm text-zinc-500 [overflow-wrap:anywhere]">{status.text}</p>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <Button variant="danger" size="sm" disabled={busy} onClick={leave}><Icon name="logout" size={15} /> <Bi en="Leave project" hi="प्रोजेक्ट छोड़ें" inline /></Button>
+            <Button variant="ghost" size="sm" onClick={copyLink}><Icon name="link" size={15} /> <Bi en="Copy project link" hi="लिंक कॉपी करें" inline /></Button>
+          </div>
+        </>
       )}
-
-      {status && <p className={'form-status ' + status.tone} role="status">{status.text}</p>}
-    </section>
+    </div>
   );
 }

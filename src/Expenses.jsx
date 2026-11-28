@@ -1,14 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
 import Bi from "./Bi";
 import useCountUp from "./useCountUp";
 import ExpenseForm from "./ExpenseForm";
 import Timeline from "./Timeline";
 import Parties from "./Parties";
 import Icon from "./Icon";
+import { toast } from "./notify";
 import { onSnapshot, orderBy, query } from "firebase/firestore";
 import { expensesCol } from "./firebase";
-import { categoriesFor, categoryLabel, inr, isoDate, today } from "./utils";
+import { categoriesFor, categoryHi, categoryLabel, categoryTone, inr, isoDate, today } from "./utils";
+import { Badge, Button, Dialog, Segmented, Skeleton, StatLabel, Tile } from "./ui";
+import { cx, EASE, inputClass, TONE } from "./tokens";
 
+/*
+  Project bento (12 cols desktop · 6 tablet · 2 phone):
+  ┌──────── total spent (6×2) ────────┐┌─ paid (3) ─┐┌─ pending (3) ─┐
+  │                                    │├─ today (3) ┤├─ pay next (3) ┤
+  ├──────────────── where the money went (12) ─────────────────────────┤
+  ├─ add expense (4, sticky) ─┐┌──────── timeline / parties (8) ───────┤
+*/
 export default function Expenses({ user, project, role }) {
   const canEdit = role === "owner" || role === "editor";
   const [list, setList] = useState([]);
@@ -18,7 +29,7 @@ export default function Expenses({ user, project, role }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all"); // 'all' | 'paid' | 'pending'
   const [tab, setTab] = useState("timeline"); // 'timeline' | 'parties'
-  const [sheetOpen, setSheetOpen] = useState(false); // mobile: add/edit form as bottom sheet
+  const [sheetOpen, setSheetOpen] = useState(false); // add/edit form: a modal on desktop, a bottom sheet on phones
 
   useEffect(() => {
     const q = query(expensesCol(project.id), orderBy("created", "desc"));
@@ -41,14 +52,6 @@ export default function Expenses({ user, project, role }) {
     );
   }, [project.id]);
 
-  // Esc closes the mobile sheet
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const onKey = (e) => e.key === "Escape" && closeSheet();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [sheetOpen]);
-
   const parties = useMemo(() => {
     const map = {};
     for (const x of [...list].reverse())
@@ -67,17 +70,7 @@ export default function Expenses({ user, project, role }) {
       (x) =>
         (filter === "all" || x.status === filter) &&
         (!q ||
-          [
-            x.desc,
-            x.descHi,
-            x.descEn,
-            x.party,
-            x.partyHi,
-            x.phone,
-            x.note,
-            x.noteHi,
-            categoryLabel(x.category),
-          ]
+          [x.desc, x.descHi, x.descEn, x.party, x.partyHi, x.phone, x.note, x.noteHi, categoryLabel(x.category)]
             .join(" ")
             .toLowerCase()
             .includes(q)),
@@ -98,6 +91,31 @@ export default function Expenses({ user, project, role }) {
   const todayTotal = sum(todayList);
   const paidPct = total > 0 ? (paid / total) * 100 : 0;
 
+  // spend per category (biggest first) and the party you owe the most
+  const cats = useMemo(() => {
+    const mp = {};
+    for (const x of list) mp[x.category || "other"] = (mp[x.category || "other"] || 0) + x.amount;
+    return Object.entries(mp).filter(([, a]) => a > 0).sort((a, b) => b[1] - a[1]);
+  }, [list]);
+
+  const payNext = useMemo(() => {
+    const mp = {};
+    for (const x of list) {
+      if (x.status !== "pending") continue;
+      const name = x.party?.trim() || "(no name)";
+      const p = (mp[name.toLowerCase()] ||= { name, amount: 0, count: 0 });
+      p.amount += x.amount;
+      p.count += 1;
+    }
+    return Object.values(mp).sort((a, b) => b.amount - a.amount)[0] || null;
+  }, [list]);
+
+  function pickCategory(id) {
+    setSearch(categoryLabel(id));
+    setFilter("all");
+    setTab("timeline");
+  }
+
   // tapping a party name: show only their entries on the timeline
   function pickParty(name) {
     setSearch(name === "(no name)" ? "" : name);
@@ -110,92 +128,97 @@ export default function Expenses({ user, project, role }) {
   }
 
   function openAdd() {
+    setEditing(null);
     setSheetOpen(true);
-    setTimeout(() => document.getElementById("expense-desc")?.focus({ preventScroll: true }), 320);
   }
 
-  function closeSheet() {
+  // keyboard: "N" opens a new expense (not while typing or with another dialog open)
+  useEffect(() => {
+    if (!canEdit) return;
+    const onKey = (e) => {
+      if (e.key.toLowerCase() !== "n" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      if (document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      setEditing(null);
+      setSheetOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canEdit]);
+
+  const closeSheet = useCallback(() => {
     setSheetOpen(false);
     setEditing(null);
+  }, []);
+
+  // saved from the form: close the sheet and confirm with a toast
+  function saved(kind, data) {
+    closeSheet();
+    if (kind === "edited") {
+      toast.success("बदलाव सहेजे गए", "Changes saved");
+      return;
+    }
+    toast.success(`${inr(data.amount)} जोड़ा गया`, `Added “${data.desc}” · adding Hindi…`, {
+      action: { hi: "एक और", en: "Add another", onClick: openAdd },
+    });
   }
 
   const filtered = search.trim() !== "" || filter !== "all";
-  const pct = Math.round(paidPct);
+  const formProps = {
+    user,
+    projectId: project.id,
+    categories: categoriesFor(project.type),
+    parties,
+    editing,
+    onSaved: saved,
+    onCancel: closeSheet,
+  };
 
   return (
     <>
-      <div className="stats">
-        <div className="card stat feature">
-          <span className="stat-label"><Icon name="wallet" size={15} /> <Bi en="Total spent" hi="कुल खर्च" /></span>
-          <CountUp className="stat-value" value={total} />
-          <Progress pct={paidPct} />
-          <span className="stat-hint"><Bi hi={`${list.length} एंट्री · ${pct}% चुकाया`} en={`${list.length} entries · ${pct}% paid`} inline /></span>
-        </div>
-        <div className="card stat paid">
-          <span className="stat-label"><Icon name="check" size={15} /> <Bi en="Paid" hi="चुकाया" /></span>
-          <CountUp className="stat-value" value={paid} />
-          <span className="stat-hint"><Bi hi={`${list.length - pendingCount} एंट्री`} en="entries" inline /></span>
-        </div>
-        <div className="card stat pending">
-          <span className="stat-label"><Icon name="clock" size={15} /> <Bi en="Pending" hi="बाकी" /></span>
-          <CountUp className="stat-value" value={total - paid} />
-          <span className="stat-hint">{pendingCount ? <Bi hi={`${pendingCount} चुकाना बाकी`} en="to settle" inline /> : <Bi hi="सब चुकता" en="All settled" inline />}</span>
-        </div>
-        <div className="card stat">
-          <span className="stat-label"><Icon name="calendar" size={15} /> <Bi en="Today" hi="आज" /></span>
-          <CountUp className="stat-value" value={todayTotal} />
-          <span className="stat-hint"><Bi hi={`${todayList.length} एंट्री`} en={todayList.length === 1 ? "entry" : "entries"} inline /></span>
-        </div>
+      {/* ---------- stats bento ---------- */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-6 lg:grid-cols-12 lg:gap-5">
+        <Tile className="col-span-2 flex flex-col justify-between gap-8 p-6 sm:p-7 md:col-span-6 lg:row-span-2">
+          <div className="flex items-center justify-between gap-3">
+            <StatLabel icon="wallet"><Bi en="Total spent" hi="कुल खर्च" inline /></StatLabel>
+            <Badge><Bi hi={`${list.length} एंट्री`} en="entries" inline /></Badge>
+          </div>
+          <div>
+            <CountUp value={total} className="block text-[2.75rem] font-semibold leading-none tracking-tight text-zinc-950 sm:text-6xl" />
+            <p className="mt-3 text-sm text-zinc-500">
+              <span className="num font-medium text-zinc-900">{Math.round(paidPct)}%</span> <Bi hi="चुकाया जा चुका" en="already paid" inline />
+            </p>
+          </div>
+          <SplitBar paidPct={paidPct} hasData={total > 0} />
+        </Tile>
+
+        <StatTile index={1} dot="bg-emerald-500" label={<Bi en="Paid" hi="चुकाया" inline />} value={paid}
+          hint={<Bi hi={`${list.length - pendingCount} एंट्री`} en="entries" inline />} />
+        <StatTile index={2} dot="bg-amber-500" label={<Bi en="Pending" hi="बाकी" inline />} value={total - paid}
+          hint={pendingCount ? <Bi hi={`${pendingCount} चुकाना बाकी`} en="to settle" inline /> : <Bi hi="सब चुकता" en="All settled" inline />} />
+        <StatTile index={3} icon="calendar" label={<Bi en="Today" hi="आज" inline />} value={todayTotal}
+          hint={<Bi hi={`${todayList.length} एंट्री`} en={todayList.length === 1 ? "entry" : "entries"} inline />} />
+        <PayNextTile index={4} payNext={payNext} onPick={pickParty} />
+
+        <CategoriesTile index={5} cats={cats} total={total} onPick={pickCategory} />
       </div>
 
       {error && (
-        <div className="alert error" role="alert">
-          <Icon name="alert" size={16} />
-          <div><b>{error.code}</b> {error.message}</div>
+        <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/15">
+          <Icon name="error" size={16} className="mt-0.5" /><div><b>{error.code}</b> {error.message}</div>
         </div>
       )}
 
-      <div className={"layout" + (canEdit ? "" : " readonly")}>
-        {canEdit && (
-          <>
-            <div className={"backdrop" + (sheetOpen ? " open" : "")} onClick={closeSheet} />
-            <ExpenseForm
-              user={user}
-              projectId={project.id}
-              categories={categoriesFor(project.type)}
-              parties={parties}
-              editing={editing}
-              open={sheetOpen}
-              onClose={closeSheet}
-              onDone={() => { if (editing) setSheetOpen(false); setEditing(null); }}
-            />
-          </>
-        )}
-
-        <div>
-          <div className="toolbar">
-            <div className="segmented" role="tablist">
-              <button
-                role="tab"
-                aria-selected={tab === "timeline"}
-                className={tab === "timeline" ? "on" : ""}
-                onClick={() => setTab("timeline")}
-              >
-                <Icon name="list" size={15} /> <Bi en="Timeline" hi="रोज़नामचा" /> <span className="count">{shown.length}</span>
-              </button>
-              <button
-                role="tab"
-                aria-selected={tab === "parties"}
-                className={tab === "parties" ? "on" : ""}
-                onClick={() => setTab("parties")}
-              >
-                <Icon name="users" size={15} /> <Bi en="Parties" hi="पार्टियाँ" /> <span className="count">{shown.length ? shownParties : 0}</span>
-              </button>
-            </div>
-            <div className="search">
-              <Icon name="search" size={16} className="icon-left" />
+      {/* ---------- timeline / parties ---------- */}
+      <div className="mt-8">
+        <section className="min-w-0">
+          <div className="mb-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative order-first sm:order-none sm:min-w-48 sm:flex-1">
+              <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
               <input
-                className="input"
+                className={cx(inputClass, "h-11 pl-10 pr-10")}
                 type="search"
                 placeholder="खोजें… / Search entries…"
                 aria-label="Search entries"
@@ -203,77 +226,245 @@ export default function Expenses({ user, project, role }) {
                 onChange={(e) => setSearch(e.target.value)}
               />
               {search && (
-                <button className="btn btn-ghost icon-btn clear" onClick={() => setSearch("")} aria-label="Clear search">
-                  <Icon name="x" size={16} />
+                <button type="button" onClick={() => setSearch("")} aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 hover:bg-black/[0.05] hover:text-zinc-700">
+                  <Icon name="x" size={15} />
                 </button>
               )}
             </div>
-            <div className="segmented" aria-label="Filter by status">
-              {["all", "pending", "paid"].map((f) => (
-                <button
-                  key={f}
-                  aria-pressed={filter === f}
-                  className={filter === f ? "on" : ""}
-                  onClick={() => setFilter(f)}
-                >
-                  <Bi en={f[0].toUpperCase() + f.slice(1)} hi={{ all: "सभी", pending: "बाकी", paid: "चुकाया" }[f]} />
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="View"
+              value={tab}
+              onChange={setTab}
+              className="w-full sm:order-first sm:w-auto"
+              options={[
+                { value: "timeline", label: <><Icon name="list" size={15} /> <Bi en="Timeline" hi="रोज़नामचा" inline /> <Count n={shown.length} /></> },
+                { value: "parties", label: <><Icon name="users" size={15} /> <Bi en="Parties" hi="पार्टियाँ" inline /> <Count n={shown.length ? shownParties : 0} /></> },
+              ]}
+            />
+            <Segmented
+              role="group"
+              label="Filter by status"
+              value={filter}
+              onChange={setFilter}
+              className="w-full sm:w-auto"
+              options={[
+                { value: "all", label: <Bi en="All" hi="सभी" inline /> },
+                { value: "pending", label: <Bi en="Pending" hi="बाकी" inline /> },
+                { value: "paid", label: <Bi en="Paid" hi="चुकाया" inline /> },
+              ]}
+            />
+            {canEdit && (
+              <div className="hidden lg:block">
+                <Button variant="primary" onClick={openAdd} title="खर्च जोड़ें · Add expense (N)">
+                  <Icon name="plus" size={17} /> <Bi en="Add expense" hi="खर्च जोड़ें" inline />
+                  <kbd className="ml-1 rounded-md bg-white/15 px-1.5 font-sans text-[0.6875rem] font-semibold leading-5 text-white/80">N</kbd>
+                </Button>
+              </div>
+            )}
           </div>
 
-          <div className="tab-panel" key={tab + filter}>
-          {!loaded ? (
-            <div className="stack">
-              {[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ height: 88, animationDelay: i * 120 + "ms" }} />)}
-              <p className="loading-text"><span className="spinner sm" /> <Bi hi="खर्च लोड हो रहे हैं…" en="Loading expenses" inline /></p>
-            </div>
-          ) : tab === "timeline" ? (
-            <Timeline
-              list={shown}
-              projectId={project.id}
-              canEdit={canEdit}
-              onEdit={startEdit}
-              filtered={list.length > 0}
-              onAdd={canEdit ? openAdd : null}
-            />
-          ) : (
-            <Parties list={shown} onPick={pickParty} />
-          )}
-          </div>
+          <m.div key={tab + filter} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }}>
+            {!loaded ? (
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-2xl" />)}
+              </div>
+            ) : tab === "timeline" ? (
+              <Timeline list={shown} projectId={project.id} canEdit={canEdit} onEdit={startEdit} filtered={list.length > 0} onAdd={canEdit ? openAdd : null} />
+            ) : (
+              <Parties list={shown} onPick={pickParty} />
+            )}
+          </m.div>
 
           {loaded && list.length > 0 && (
-            <p className="muted small footnote">
+            <p className="mt-6 text-center text-sm text-zinc-500">
               {filtered
                 ? <Bi hi={`${list.length} में से ${shown.length} एंट्री`} en={`Showing ${shown.length} of ${list.length}`} inline />
                 : <Bi hi={`${list.length} एंट्री`} en="entries" inline />}
               {filtered && (
-                <> · <button className="party-name small" style={{ fontWeight: 600 }} onClick={() => { setSearch(""); setFilter("all"); }}><Bi en="Clear filters" hi="फ़िल्टर हटाएँ" inline /></button></>
+                <> · <button type="button" className="font-medium text-indigo-600 hover:underline" onClick={() => { setSearch(""); setFilter("all"); }}><Bi en="Clear filters" hi="फ़िल्टर हटाएँ" inline /></button></>
               )}
             </p>
           )}
-        </div>
+        </section>
       </div>
 
-      {canEdit && !sheetOpen && (
-        <button className="btn btn-primary fab" onClick={openAdd}>
-          <Icon name="plus" size={20} /> <Bi en="Add expense" hi="खर्च जोड़ें" />
-        </button>
+      {/* ---------- phones & tablets: floating button (desktop uses the toolbar button) ---------- */}
+      <AnimatePresence>
+        {canEdit && !sheetOpen && (
+          <m.button
+            data-fab
+            type="button"
+            onClick={openAdd}
+            initial={{ opacity: 0, scale: 0.9, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: 12 }}
+            whileTap={{ scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 500, damping: 32 }}
+            className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 lg:hidden items-center gap-2 rounded-full bg-indigo-600 pl-4 pr-5 text-[0.9375rem] font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_12px_28px_-8px_rgb(79_70_229/0.55)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/30"
+          >
+            <Icon name="plus" size={20} strokeWidth={2.25} /> <Bi en="Add expense" hi="खर्च जोड़ें" inline />
+          </m.button>
+        )}
+      </AnimatePresence>
+
+      {/* ---------- add / edit: one modal for every screen size ---------- */}
+      {canEdit && (
+        <Dialog
+          open={sheetOpen}
+          onClose={closeSheet}
+          title={editing ? <Bi en="Edit expense" hi="खर्च बदलें" /> : <Bi en="Add expense" hi="खर्च जोड़ें" />}
+        >
+          <ExpenseForm {...formProps} />
+        </Dialog>
       )}
     </>
   );
 }
 
+const Count = ({ n }) => (
+  <span className="num rounded-full bg-black/[0.06] px-1.5 text-[0.6875rem] font-semibold leading-5 text-zinc-500">{n}</span>
+);
+
 function CountUp({ value, className }) {
   const v = useCountUp(value);
-  return <span className={className}>{inr(v)}</span>;
+  return <span className={cx("num", className)}>{inr(v)}</span>;
 }
 
-function Progress({ pct }) {
-  const v = useCountUp(pct, 900);
+// paid (emerald) vs pending (amber), one hairline bar
+function SplitBar({ paidPct, hasData }) {
+  const v = useCountUp(paidPct, 900);
   return (
-    <div className="progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="चुकाया · paid">
-      <span style={{ width: v + "%" }} />
+    <div>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-valuenow={Math.round(paidPct)} aria-valuemin={0} aria-valuemax={100} aria-label="चुकाया · paid">
+        {hasData && (
+          <>
+            <span className="rounded-full bg-emerald-500" style={{ width: v + "%" }} />
+            <span className="flex-1 rounded-full bg-amber-400" />
+          </>
+        )}
+      </div>
+      <div className="mt-3 flex justify-between text-xs text-zinc-500">
+        <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-500" /> <Bi hi="चुकाया" en="Paid" inline /></span>
+        <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-amber-400" /> <Bi hi="बाकी" en="Pending" inline /></span>
+      </div>
     </div>
+  );
+}
+
+function StatTile({ index, icon, dot, label, value, hint }) {
+  return (
+    <Tile index={index} className="flex min-w-0 flex-col justify-between gap-5 p-4 sm:p-6 md:col-span-3">
+      <StatLabel icon={icon} dot={dot}>{label}</StatLabel>
+      <div className="min-w-0">
+        <CountUp value={value} className="block truncate text-xl font-semibold tracking-tight text-zinc-950 sm:text-[1.75rem] sm:leading-tight" />
+        <p className="mt-1 text-xs text-zinc-500">{hint}</p>
+      </div>
+    </Tile>
+  );
+}
+
+function PayNextTile({ index, payNext, onPick }) {
+  if (!payNext) {
+    return (
+      <Tile index={index} className="flex min-w-0 flex-col justify-between gap-5 p-4 sm:p-6 md:col-span-3">
+        <StatLabel icon="coins"><Bi en="Pay next" hi="अगला भुगतान" inline /></StatLabel>
+        <div>
+          <div className="flex items-center gap-1.5 text-lg font-semibold tracking-tight text-emerald-600"><Icon name="check" size={18} /> <Bi en="Nobody" hi="कोई नहीं" inline /></div>
+          <p className="mt-1 text-xs text-zinc-500"><Bi hi="किसी का कुछ बाकी नहीं" en="Nothing owed" inline /></p>
+        </div>
+      </Tile>
+    );
+  }
+  return (
+    <Tile
+      as="button"
+      type="button"
+      index={index}
+      interactive
+      onClick={() => onPick(payNext.name)}
+      title="Show their entries"
+      className="group flex min-w-0 flex-col justify-between gap-5 p-4 text-left sm:p-6 md:col-span-3"
+    >
+      <div className="flex w-full items-center justify-between gap-2">
+        <StatLabel icon="coins" className="min-w-0"><Bi en="Pay next" hi="अगला भुगतान" inline className="truncate" /></StatLabel>
+        <Icon name="arrow" size={16} className="text-zinc-300 transition-[color,transform] group-hover:-translate-y-px group-hover:translate-x-px group-hover:text-indigo-600" />
+      </div>
+      <div className="w-full min-w-0">
+        <div className="truncate text-lg font-semibold tracking-tight text-zinc-950">
+          {payNext.name === "(no name)" ? <Bi en="No name" hi="बिना नाम" inline /> : payNext.name}
+        </div>
+        <p className="mt-1 text-xs text-zinc-500">
+          <span className="num font-semibold text-amber-700">{inr(payNext.amount)}</span> · <Bi hi={`${payNext.count} एंट्री`} en="pending" inline />
+        </p>
+      </div>
+    </Tile>
+  );
+}
+
+function CategoriesTile({ index, cats, total, onPick }) {
+  const top = cats.length > 5 ? cats.slice(0, 4) : cats;
+  const rest = cats.length > 5 ? cats.slice(4).reduce((s, [, a]) => s + a, 0) : 0;
+  const pct = (a) => (total > 0 ? (a / total) * 100 : 0);
+  return (
+    <Tile index={index} className="col-span-2 p-5 sm:p-6 md:col-span-6 lg:col-span-12">
+      <div className="flex items-center justify-between gap-3">
+        <StatLabel icon="pie"><Bi en="Where the money went" hi="पैसा कहाँ गया" inline /></StatLabel>
+        {cats.length > 0 && <span className="hidden text-xs text-zinc-400 sm:block"><Bi hi="छूकर फ़िल्टर करें" en="Tap to filter" inline /></span>}
+      </div>
+
+      {cats.length === 0 ? (
+        <p className="mt-4 text-sm text-zinc-500"><Bi hi="अभी कोई खर्च नहीं" en="No expenses yet" inline /></p>
+      ) : (
+        <>
+          <div className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-zinc-100">
+            {cats.map(([id, a], i) => (
+              <m.span
+                key={id}
+                className={cx("rounded-full", TONE[categoryTone(id)].dot)}
+                initial={{ width: 0 }}
+                animate={{ width: pct(a) + "%" }}
+                transition={{ duration: 0.7, ease: EASE, delay: 0.15 + i * 0.04 }}
+              />
+            ))}
+          </div>
+          <ul className="mt-4 grid grid-cols-1 gap-1 min-[440px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+            {top.map(([id, a]) => (
+              <li key={id} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onPick(id)}
+                  title="Show these entries"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 pointer-coarse:py-2.5"
+                >
+                  <span className={cx("size-2 shrink-0 self-start rounded-full mt-1.5", TONE[categoryTone(id)].dot)} />
+                  <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                    <span lang="hi" className="truncate font-medium text-zinc-800">{categoryHi(id)}</span>
+                    <span className="truncate text-xs text-zinc-400">{categoryLabel(id)}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end leading-tight">
+                    <span className="num font-semibold text-zinc-900">{inr(a)}</span>
+                    <span className="num text-xs text-zinc-400">{Math.round(pct(a))}%</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            {rest > 0 && (
+              <li className="flex min-w-0 items-center gap-2.5 px-2.5 py-2 text-sm text-zinc-500">
+                <span className="mt-1.5 size-2 shrink-0 self-start rounded-full bg-zinc-300" />
+                <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                  <span lang="hi" className="truncate font-medium">+{cats.length - 4} और</span>
+                  <span className="truncate text-xs text-zinc-400">more categories</span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end leading-tight">
+                  <span className="num font-semibold text-zinc-700">{inr(rest)}</span>
+                  <span className="num text-xs text-zinc-400">{Math.round(pct(rest))}%</span>
+                </span>
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+    </Tile>
   );
 }
