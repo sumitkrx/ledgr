@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import Bi, { BiText } from './Bi';
+import Bi, { BiText, BiTool } from './Bi';
 import Icon from './Icon';
 import { toast } from './notify';
 import { COLUMNS, downloadTemplate, importAsNewProjects, readExpenses, sameKey, saveExpenses, summarize } from './csv';
@@ -12,7 +12,7 @@ import { cx } from './tokens';
   - With `project`: adds the rows to that project, skipping ones it already has.
   - Without: makes one new project for each project name in the file.
 */
-export default function CsvImport({ user, project, existing = [], className, size = 'md', variant = 'secondary' }) {
+export default function CsvImport({ user, project, existing = [], className, size = 'md', variant = 'secondary', compact = false }) {
   const input = useRef(null);
   const [parsed, setParsed] = useState(null); // { file, entries, errors, duplicates }
   const [saving, setSaving] = useState(false);
@@ -68,7 +68,7 @@ export default function CsvImport({ user, project, existing = [], className, siz
     <>
       <input ref={input} type="file" accept=".csv,text/csv" className="hidden" onChange={pick} />
       <Button variant={variant} size={size} className={className} onClick={() => input.current?.click()} title="CSV फ़ाइल से एंट्री लाएँ · Upload a CSV">
-        <Icon name="upload" size={16} /> <Bi en="Upload CSV" hi="CSV अपलोड" inline />
+        <Icon name="upload" size={16} /> {compact ? <BiTool en="Upload CSV" hi="CSV अपलोड" short="अपलोड" shortEn="CSV" /> : <Bi en="Upload CSV" hi="CSV अपलोड" inline />}
       </Button>
 
       <Dialog open={!!parsed} onClose={() => !saving && setParsed(null)} title={<Bi en="Upload CSV" hi="CSV अपलोड करें" />}>

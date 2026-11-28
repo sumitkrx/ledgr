@@ -27,6 +27,7 @@
     @apply bg-canvas font-sans text-zinc-900 antialiased;
     font-feature-settings: "cv11", "ss01"; /* Inter: single-storey a, open digits */
     min-height: 100dvh;
+    overflow-x: clip; /* safety net: nothing makes the page scroll sideways on phones (clip keeps sticky headers working) */
   }
   /* Inter has no Devanagari; Hindi text uses Mukta first so its metrics stay even */
   [lang="hi"] { font-family: var(--font-hindi); }

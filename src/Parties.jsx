@@ -81,11 +81,11 @@ export default function Parties({ list, onPick }) {
       </Tile>
 
       {/* phones: one tile per party */}
-      <div className="grid gap-3 md:hidden">
+      <div className="grid grid-cols-1 gap-3 md:hidden">
         {parties.map((p, i) => {
           const paidPct = p.total > 0 ? ((p.total - p.pending) / p.total) * 100 : 100;
           return (
-            <Tile key={p.name} as="article" index={i} className="flex flex-col gap-4 rounded-2xl p-4">
+            <Tile key={p.name} as="article" index={i} className="flex min-w-0 flex-col gap-4 rounded-2xl p-4">
               <div className="flex items-start gap-3">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-600 ring-1 ring-black/5">{avatarText(p)}</span>
                 <div className="min-w-0 flex-1">

@@ -104,7 +104,7 @@ export const Dot = ({ className }) => <span aria-hidden="true" className={cx('si
 export function Segmented({ value, onChange, options, label, className, role = 'tablist' }) {
   const id = useId();
   return (
-    <div role={role} aria-label={label} className={cx('inline-flex rounded-2xl bg-black/[0.045] p-1', className)}>
+    <div role={role} aria-label={label} className={cx('inline-flex max-w-full rounded-2xl bg-black/[0.045] p-1', className)}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -116,7 +116,7 @@ export function Segmented({ value, onChange, options, label, className, role = '
             aria-pressed={role === 'tablist' ? undefined : on}
             onClick={() => onChange(o.value)}
             className={cx(
-              'relative flex min-h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 pointer-coarse:min-h-10',
+              'relative flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-1 text-sm sm:px-3 sm:py-0 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 pointer-coarse:min-h-10',
               on ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-800',
             )}
           >

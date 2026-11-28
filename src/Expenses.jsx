@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
-import Bi from "./Bi";
+import Bi, { BiTool, TOOL_BUTTON } from "./Bi";
 import useCountUp from "./useCountUp";
 import ExpenseForm from "./ExpenseForm";
 import Timeline from "./Timeline";
@@ -202,7 +202,7 @@ export default function Expenses({ user, project, role }) {
             <Badge><Bi hi={`${list.length} एंट्री`} en="entries" inline /></Badge>
           </div>
           <div>
-            <CountUp value={total} className="block text-[2.75rem] font-semibold leading-none tracking-tight text-zinc-950 sm:text-6xl" />
+            <CountUp value={total} className="block text-[clamp(2rem,11vw,2.75rem)] font-semibold leading-none tracking-tight text-zinc-950 sm:text-6xl" />
             <p className="mt-3 text-sm text-zinc-500">
               <span className="num font-medium text-zinc-900">{Math.round(paidPct)}%</span> <Bi hi="चुकाया जा चुका" en="already paid" inline />
             </p>
@@ -254,8 +254,8 @@ export default function Expenses({ user, project, role }) {
               onChange={setTab}
               className="w-full sm:order-first sm:w-auto"
               options={[
-                { value: "timeline", label: <><Icon name="list" size={15} /> <Bi en="Timeline" hi="रोज़नामचा" inline /> <Count n={shown.length} /></> },
-                { value: "parties", label: <><Icon name="users" size={15} /> <Bi en="Parties" hi="पार्टियाँ" inline /> <Count n={shown.length ? shownParties : 0} /></> },
+                { value: "timeline", label: <><Icon name="list" size={15} /> <Bi en="Timeline" hi="रोज़नामचा" inline="sm" /> <Count n={shown.length} /></> },
+                { value: "parties", label: <><Icon name="users" size={15} /> <Bi en="Parties" hi="पार्टियाँ" inline="sm" /> <Count n={shown.length ? shownParties : 0} /></> },
               ]}
             />
             <Segmented
@@ -265,9 +265,9 @@ export default function Expenses({ user, project, role }) {
               onChange={setFilter}
               className="w-full sm:w-auto"
               options={[
-                { value: "all", label: <Bi en="All" hi="सभी" inline /> },
-                { value: "pending", label: <Bi en="Pending" hi="बाकी" inline /> },
-                { value: "paid", label: <Bi en="Paid" hi="चुकाया" inline /> },
+                { value: "all", label: <Bi en="All" hi="सभी" inline="sm" /> },
+                { value: "pending", label: <Bi en="Pending" hi="बाकी" inline="sm" /> },
+                { value: "paid", label: <Bi en="Paid" hi="चुकाया" inline="sm" /> },
               ]}
             />
             {canEdit && (
@@ -281,14 +281,14 @@ export default function Expenses({ user, project, role }) {
           </div>
 
           {loaded && (
-            <div className="-mt-1 mb-5 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="ghost" onClick={exportPDF} disabled={!shown.length} title="रोज़नामचा PDF में सहेजें · Save the timeline as PDF">
-                <Icon name="printer" size={16} /> <Bi en={filtered ? "PDF (filtered)" : "PDF"} hi="PDF" inline />
+            <div className="-mt-1 mb-5 grid auto-cols-fr grid-flow-col gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <Button size="sm" variant="ghost" className={TOOL_BUTTON} onClick={exportPDF} disabled={!shown.length} title="रोज़नामचा PDF में सहेजें · Save the timeline as PDF">
+                <Icon name="printer" size={16} /> <BiTool en={filtered ? "PDF (filtered)" : "PDF"} hi="PDF" shortEn={filtered ? "Filtered" : "Save"} />
               </Button>
-              <Button size="sm" variant="ghost" onClick={exportCSV} disabled={!list.length} title="सभी एंट्री CSV में · All entries as CSV">
-                <Icon name="download" size={16} /> <Bi en="Download CSV" hi="CSV डाउनलोड" inline />
+              <Button size="sm" variant="ghost" className={TOOL_BUTTON} onClick={exportCSV} disabled={!list.length} title="सभी एंट्री CSV में · All entries as CSV">
+                <Icon name="download" size={16} /> <BiTool en="Download CSV" hi="CSV डाउनलोड" short="डाउनलोड" shortEn="CSV" />
               </Button>
-              {canEdit && <CsvImport user={user} project={project} existing={list} size="sm" variant="ghost" />}
+              {canEdit && <CsvImport user={user} project={project} existing={list} size="sm" variant="ghost" className={TOOL_BUTTON} compact />}
             </div>
           )}
 
