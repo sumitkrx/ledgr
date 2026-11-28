@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Firebase: deploy cache and the local project link (run `firebase use --add`)
+.firebase/
+.firebaserc
